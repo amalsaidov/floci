@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /**
@@ -1655,14 +1656,16 @@ public class SesQueryHandler {
         return token.length() > 9 ? Integer.MAX_VALUE : Integer.parseInt(token);
     }
 
+    // Every member of the list, in the order its indexes read, with no stop at a gap, as a Query list
+    // is read (AwsQueryLists) and as the IAM filter reads the same list for its condition keys: a raw
+    // send whose Destinations skip member 1 is sent to them, not to its message's header recipients.
     private List<String> extractMembers(MultivaluedMap<String, String> params, String prefix) {
-        List<String> members = new ArrayList<>();
-        for (int i = 1; ; i++) {
-            String value = getParam(params, prefix + ".member." + i);
-            if (value == null) break;
-            members.add(value);
-        }
-        return members;
+        Pattern keys = AwsQueryLists.memberKeys(prefix, null);
+        return new ArrayList<>(params.keySet().stream()
+                .filter(key -> keys.matcher(key).matches())
+                .sorted(Comparator.comparingInt(AwsQueryLists::memberIndex))
+                .map(key -> getParam(params, key))
+                .toList());
     }
 
     /**
